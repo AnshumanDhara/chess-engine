@@ -1,5 +1,6 @@
 // UI: board (play + edit modes), game history, engine opponent, analysis, arrows, eval bar.
-import { START_FEN, validateFen, legalMovesFor, playUci, gameStatus } from '/src/engine/index.js';
+import { START_FEN, validateFen, legalMovesFor, playUci, gameStatus } from './src/engine/index.js';
+import { winPercent } from './src/engine/review.js';
 
 const PRESETS = [
   ['Start position', START_FEN],
@@ -32,8 +33,11 @@ let flipped = false, tool = 'select', selected = null;
 let valid = false, legal = [], status = { over: false };
 let results = null, activeMove = 0, busy = false, pending = null, errorMsg = '';
 let worker = null, reqId = 0;
+let review = null, reviewing = null, reviewFocus = null; // finished review {key,data}; running {worker,...}; arrows to show
 
 const fenAt = (ply) => (ply === 0 ? game.startFen : game.moves[ply - 1].fen);
+// FENs of the positions before the one on the board: lets the engine see repetitions in the game.
+const historyFens = () => [game.startFen, ...game.moves.map((m) => m.fen)].slice(0, game.ply);
 
 // ---------- state <-> FEN ----------
 function setStateFromFen(fen) {
@@ -100,7 +104,7 @@ function runAnalyze() {
   const n = clampInt($('#n'), 1, 10), depth = clampInt($('#depth'), 1, 20), timeMs = clampInt($('#time'), 100, 60000);
   $('#n').value = n; $('#depth').value = depth; $('#time').value = timeMs;
   busy = true; pending = 'analysis'; results = null; errorMsg = ''; reqId++;
-  worker.postMessage({ id: reqId, fen: stateFen(), opts: { n, depth, timeMs } });
+  worker.postMessage({ id: reqId, fen: stateFen(), opts: { n, depth, timeMs, history: historyFens() } });
   renderAll();
 }
 
@@ -110,7 +114,7 @@ function maybeEngineMove() {
   if (game.ply !== game.moves.length || state.side !== engineSide) return;
   const L = LEVELS[$('#level').value];
   busy = true; pending = 'engine'; results = null; errorMsg = ''; reqId++;
-  worker.postMessage({ id: reqId, fen: stateFen(), opts: { n: L.n, depth: L.depth, timeMs: L.timeMs } });
+  worker.postMessage({ id: reqId, fen: stateFen(), opts: { n: L.n, depth: L.depth, timeMs: L.timeMs, history: historyFens() } });
   renderAll();
 }
 function chooseEngineMove(res, L) {
@@ -127,13 +131,14 @@ const humanCanMove = () => mode === 'play' && valid && !status.over && state.sid
 
 // ---------- game flow ----------
 function loadPosition() { setStateFromFen(fenAt(game.ply)); invalidate(); refresh(); }
-function newGame(fen) { game = { startFen: fen, moves: [], ply: 0 }; loadPosition(); maybeEngineMove(); }
-function restartFromState() { game = { startFen: stateFen(), moves: [], ply: 0 }; invalidate(); refresh(); maybeEngineMove(); }
+function newGame(fen) { cancelReview(); game = { startFen: fen, moves: [], ply: 0 }; loadPosition(); maybeEngineMove(); }
+function restartFromState() { cancelReview(); game = { startFen: stateFen(), moves: [], ply: 0 }; invalidate(); refresh(); maybeEngineMove(); }
 
 function playMove(uci) {
   const m = legal.find((x) => x.uci === uci);
   if (!m) return;
   const next = playUci(stateFen(), uci);
+  cancelReview();
   game.moves = game.moves.slice(0, game.ply); // playing from an earlier position discards the later moves
   game.moves.push({ san: m.san, uci, fen: next });
   game.ply = game.moves.length;
@@ -142,12 +147,14 @@ function playMove(uci) {
 }
 function goTo(ply) {
   ply = Math.max(0, Math.min(game.moves.length, ply));
+  if (reviewFocus && reviewFocus.ply !== ply) reviewFocus = null; // key-moment arrows belong to one position
   if (ply === game.ply) return;
   game.ply = ply; loadPosition();
   if (ply === game.moves.length) maybeEngineMove();
 }
 function takeBack() {
   if (!game.moves.length) return;
+  cancelReview();
   const sideAt = (k) => fenAt(k).split(' ')[1];
   game.moves.pop();
   while (engineSide && game.moves.length && sideAt(game.moves.length) === engineSide) game.moves.pop(); // back to the human's turn
@@ -173,6 +180,73 @@ function showPromo(cands) {
     box.append(b);
   }
   box.hidden = false;
+}
+
+
+// ---------- game review ----------
+const SYMBOL = { inaccuracy: '?!', mistake: '?', blunder: '??' };
+const LABEL = { best: 'the best move', good: 'a good move', inaccuracy: 'an inaccuracy', mistake: 'a mistake', blunder: 'a blunder' };
+const gameKey = () => game.startFen + '|' + game.moves.map((m) => m.uci).join(' ');
+const reviewValid = () => !!review && review.key === gameKey();
+const fmtCp = (cp) => (Math.abs(cp) >= 9000 ? (cp > 0 ? 'winning' : 'lost') : (cp > 0 ? '+' : '') + (cp / 100).toFixed(1));
+
+function startReview() {
+  if (!game.moves.length || reviewing) return;
+  const key = gameKey(), w = new Worker('/worker.js', { type: 'module' });
+  reviewing = { worker: w, key, done: 0, total: game.moves.length + 1 };
+  w.onmessage = ({ data }) => {
+    if (!reviewing || reviewing.key !== key) return;
+    if (data.progress) { reviewing.done = data.progress[0]; renderReview(); return; }
+    w.terminate(); reviewing = null;
+    if (data.ok) review = { key, data: data.review }; else errorMsg = data.error;
+    renderAll();
+  };
+  w.postMessage({ id: 0, review: true, startFen: game.startFen, moves: game.moves.map((m) => m.uci), opts: { depth: 5, timeMs: 600 } });
+  renderAll();
+}
+function cancelReview() { if (reviewing) { reviewing.worker.terminate(); reviewing = null; } reviewFocus = null; }
+
+// Jump to the position before a flagged move and draw the played move (red) and the engine's choice (green).
+function focusMoment(ply) {
+  const m = review.data.moves[ply - 1];
+  reviewFocus = { ply: ply - 1, best: m.bestUci, played: m.uci };
+  if (game.ply === ply - 1) renderAll(); else goTo(ply - 1);
+}
+
+function renderReview() {
+  const box = $('#review');
+  if (reviewing) {
+    box.hidden = false;
+    box.innerHTML = `<div class="loading"><span class="spinner"></span>Reviewing game… ${reviewing.done}/${reviewing.total} positions</div>
+      <progress max="${reviewing.total}" value="${reviewing.done}"></progress><div><button id="reviewCancel" type="button">Cancel</button></div>`;
+    return;
+  }
+  if (!reviewValid()) { box.hidden = true; box.innerHTML = ''; return; }
+  const d = review.data, N = d.moves.length, W = 300, H = 90;
+  const x = (i) => (i / N) * W, y = (cp) => H * (1 - winPercent(cp) / 100);
+  const pts = d.evals.map((cp, i) => `${x(i).toFixed(1)},${y(cp).toFixed(1)}`).join(' ');
+  const dots = d.moves.filter((m) => SYMBOL[m.cls]).map((m) => `<circle class="dot ${m.cls}" cx="${x(m.ply).toFixed(1)}" cy="${y(d.evals[m.ply]).toFixed(1)}" r="3"><title>${m.san}${SYMBOL[m.cls]}</title></circle>`).join('');
+  const acc = (v) => (v === null ? '–' : Math.round(v) + '%');
+  const cnt = (c) => `${c.inaccuracy} inaccuracies · ${c.mistake} mistakes · ${c.blunder} blunders`;
+  const flagged = d.moves.filter((m) => SYMBOL[m.cls]);
+  const moments = flagged.map((m) => {
+    const num = fenAt(m.ply - 1).split(' ')[5], dots = m.color === 'w' ? '.' : '…';
+    const better = m.bestSan ? `Better: ${m.bestSan}. ` : '';
+    return `<li><button type="button" data-moment="${m.ply}"><span class="mname">${num}${dots} ${m.san}<span class="sym ${m.cls}">${SYMBOL[m.cls]}</span></span>
+      <span class="mdetail">${better}${fmtCp(m.cpBefore)} → ${fmtCp(m.cpAfter)} for ${m.color === 'w' ? 'White' : 'Black'}</span></button></li>`;
+  }).join('');
+  const cur = game.ply > 0 ? d.moves[game.ply - 1] : null;
+  const note = !cur ? '' : `<p class="rv-note"><strong>${cur.san}</strong> is ${LABEL[cur.cls]}.${
+    cur.cls !== 'best' && cur.bestSan ? ` The engine preferred <strong>${cur.bestSan}</strong>. <button type="button" data-moment="${cur.ply}">Show</button>` : ''}</p>`;
+  box.hidden = false;
+  box.innerHTML = `<div class="rv-summary"><div><small>White accuracy</small><br><strong>${acc(d.accuracy.w)}</strong></div>
+      <div><small>Black accuracy</small><br><strong>${acc(d.accuracy.b)}</strong></div></div>
+    <div class="rv-counts"><span>White: ${cnt(d.counts.w)}</span><span>Black: ${cnt(d.counts.b)}</span></div>
+    <svg id="reviewGraph" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evaluation graph. Click to jump to a move.">
+      <rect class="g-bg" width="${W}" height="${H}"/><polygon class="g-area" points="0,${H} ${pts} ${W},${H}"/>
+      <line class="g-mid" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>${dots}
+      <line class="g-cur" x1="${x(game.ply).toFixed(1)}" x2="${x(game.ply).toFixed(1)}" y1="0" y2="${H}"/></svg>
+    ${note}${flagged.length ? `<p class="rv-title">Key moments</p><ol class="moments">${moments}</ol>` : '<p class="rv-note">No inaccuracies, mistakes or blunders found.</p>'}`;
 }
 
 // ---------- editing (Edit board mode) ----------
@@ -261,6 +335,10 @@ function arrowSvg(uci, color, opacity, width) {
 }
 function renderArrows() {
   const svg = $('#arrows'); svg.innerHTML = '';
+  if ((!results || results.status !== 'ok') && reviewFocus && reviewFocus.ply === game.ply) {
+    svg.innerHTML = (reviewFocus.best ? arrowSvg(reviewFocus.best, 'var(--best)', 0.9, 0.17) : '') + arrowSvg(reviewFocus.played, 'var(--danger)', 0.75, 0.12);
+    return;
+  }
   if (!results || results.status !== 'ok') return;
   const parts = [];
   results.moves.forEach((m, i) => { if (i !== activeMove) parts.push(arrowSvg(m.uci, i === 0 ? 'var(--best)' : 'var(--alt)', i === 0 ? 0.7 : 0.4, 0.12)); });
@@ -320,8 +398,12 @@ function renderHistory() {
       else if (last && last.num === num && last.b === null) last.b = i + 1;
       else rows.push({ num, w: null, b: i + 1 });
     });
-    const cell = (ply) => ply === null ? '<td>…</td>'
-      : `<td class="mv${ply === game.ply ? ' cur' : ''}" data-ply="${ply}">${game.moves[ply - 1].san}</td>`;
+    const rv = reviewValid() ? review.data.moves : null;
+    const cell = (ply) => {
+      if (ply === null) return '<td>…</td>';
+      const cls = rv && SYMBOL[rv[ply - 1].cls] ? rv[ply - 1].cls : '';
+      return `<td class="mv${ply === game.ply ? ' cur' : ''}" data-ply="${ply}">${game.moves[ply - 1].san}${cls ? `<span class="sym ${cls}">${SYMBOL[cls]}</span>` : ''}</td>`;
+    };
     box.innerHTML = `<table><thead><tr><th>#</th><th>White</th><th>Black</th></tr></thead><tbody>${
       rows.map((r) => `<tr><td class="num">${r.num}.</td>${cell(r.w)}${r.b === null ? '<td></td>' : cell(r.b)}</tr>`).join('')}</tbody></table>`;
     const cur = box.querySelector('.cur');
@@ -348,6 +430,7 @@ function renderPanel() {
   document.querySelectorAll('input[data-c]').forEach((c) => { c.checked = state.castling.includes(c.dataset.c); });
   $('#epInfo').textContent = state.ep;
   $('#analyze').disabled = !valid || busy;
+  $('#reviewBtn').disabled = !game.moves.length || !!reviewing;
   $('#modePlay').setAttribute('aria-pressed', String(mode === 'play'));
   $('#modeEdit').setAttribute('aria-pressed', String(mode === 'edit'));
   $('#palette').hidden = mode !== 'edit';
@@ -356,7 +439,7 @@ function renderPanel() {
     : 'Click a piece to see its legal moves, then click a highlighted square (or drag the piece there). Use ← → or the buttons to step through the game.';
 }
 
-function renderAll() { renderBoard(); renderArrows(); renderResults(); renderEvalBar(); renderHistory(); renderPanel(); }
+function renderAll() { renderBoard(); renderArrows(); renderResults(); renderEvalBar(); renderHistory(); renderReview(); renderPanel(); }
 function refresh() {
   const fen = stateFen(), v = validateFen(fen);
   valid = v.ok; showFenError(v.ok ? '' : v.error);
@@ -414,6 +497,17 @@ function init() {
   $('#navPrev').addEventListener('click', () => goTo(game.ply - 1));
   $('#navNext').addEventListener('click', () => goTo(game.ply + 1));
   $('#navLast').addEventListener('click', () => goTo(game.moves.length));
+  $('#reviewBtn').addEventListener('click', startReview);
+  $('#review').addEventListener('click', (e) => {
+    if (e.target.closest('#reviewCancel')) { cancelReview(); renderAll(); return; }
+    const mom = e.target.closest('[data-moment]');
+    if (mom) { focusMoment(+mom.dataset.moment); return; }
+    const g = e.target.closest('#reviewGraph');
+    if (g && reviewValid()) {
+      const r = g.getBoundingClientRect(), N = review.data.moves.length;
+      goTo(Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * N));
+    }
+  });
   $('#history').addEventListener('click', (e) => { const td = e.target.closest('td[data-ply]'); if (td) goTo(+td.dataset.ply); });
   document.addEventListener('keydown', (e) => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;

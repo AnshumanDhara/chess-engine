@@ -5,8 +5,11 @@
   "type": "module",
   "private": true,
   "engines": { "node": ">=18" },
+  "bin": { "chess-uci": "src/uci.js" },
   "scripts": {
     "start": "node server.js",
+    "build": "node tools/build-static.mjs",
+    "uci": "node src/uci.js",
     "test": "node --test test/*.test.js"
   }
 }

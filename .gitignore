@@ -1,0 +1,4 @@
+node_modules/
+public/src/
+.vercel/
+.DS_Store
