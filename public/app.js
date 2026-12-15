@@ -1,6 +1,6 @@
 // UI: board (play + edit modes), game history, engine opponent, analysis, arrows, eval bar.
-import { START_FEN, validateFen, legalMovesFor, playUci, gameStatus } from '/src/engine/index.js';
-import { winPercent } from '/src/engine/review.js';
+import { START_FEN, validateFen, legalMovesFor, playUci, gameStatus } from '../src/engine/index.js';
+import { winPercent } from '../src/engine/review.js';
 
 const PRESETS = [
   ['Start position', START_FEN],
