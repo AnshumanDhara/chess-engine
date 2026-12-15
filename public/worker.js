@@ -1,6 +1,6 @@
 // Runs the engine off the main thread so the UI never freezes during a search or a game review.
-import { analyze } from '../src/engine/index.js';
-import { reviewGame } from '../src/engine/review.js';
+import { analyze } from './src/engine/index.js';
+import { reviewGame } from './src/engine/review.js';
 
 self.onmessage = ({ data }) => {
   try {
