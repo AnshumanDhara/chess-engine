@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess Position Evaluator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Chess Position Evaluator</h1>
+    <p>Play the engine, step through the game, or set up any position and ask for the best moves.</p>
+  </header>
+
+  <main>
+    <section class="board-col" aria-label="Board">
+      <div class="board-row">
+        <div id="evalbar" title="Evaluation (White's point of view)">
+          <div id="evalFill"></div>
+          <span id="evalText">0.0</span>
+        </div>
+        <div id="boardFrame">
+          <div id="board"></div>
+          <svg id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+          <div id="promo" hidden role="dialog" aria-label="Choose promotion piece"></div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Board mode">
+          <button id="modePlay" type="button" aria-pressed="true">Play</button>
+          <button id="modeEdit" type="button" aria-pressed="false">Edit board</button>
+        </div>
+        <button id="flip" type="button">Flip board</button>
+      </div>
+      <div id="palette" role="toolbar" aria-label="Piece palette" hidden></div>
+      <p id="hint" class="hint"></p>
+    </section>
+
+    <section class="panel" aria-label="Controls and results">
+      <div class="group">
+        <h2>Game</h2>
+        <div class="inline">
+          <label>Play as
+            <select id="playAs">
+              <option value="both">Both sides (no engine)</option>
+              <option value="w">White vs engine</option>
+              <option value="b">Black vs engine</option>
+            </select>
+          </label>
+          <label>Engine level
+            <select id="level">
+              <option value="beginner">Beginner</option>
+              <option value="casual" selected>Casual</option>
+              <option value="club">Club</option>
+              <option value="strong">Strong</option>
+            </select>
+          </label>
+          <button id="newGame" type="button">New game</button>
+          <button id="takeBack" type="button">Take back</button>
+        </div>
+        <div class="nav" role="group" aria-label="Move navigation">
+          <button id="navFirst" type="button" aria-label="First position" title="First (Home)">⏮</button>
+          <button id="navPrev" type="button" aria-label="Previous move" title="Previous (←)">◀</button>
+          <button id="navNext" type="button" aria-label="Next move" title="Next (→)">▶</button>
+          <button id="navLast" type="button" aria-label="Last position" title="Last (End)">⏭</button>
+        </div>
+        <div id="history" tabindex="0" aria-label="Move list"></div>
+        <p id="gameStatus" class="gstatus" aria-live="polite"></p>
+      </div>
+
+      <div class="group">
+        <h2>Analysis</h2>
+        <div class="inline">
+          <label>Best moves (N) <input id="n" type="number" min="1" max="10" value="3"></label>
+          <label>Max depth <input id="depth" type="number" min="1" max="20" value="4"></label>
+          <label>Max time (ms) <input id="time" type="number" min="100" max="60000" step="100" value="3000"></label>
+          <button id="analyze" type="button" class="primary">Analyze</button>
+        </div>
+        <div id="results" aria-live="polite"></div>
+      </div>
+
+      <div class="group">
+        <h2>Position</h2>
+        <label for="fen">FEN</label>
+        <div class="fen-row">
+          <input id="fen" type="text" spellcheck="false" autocomplete="off">
+          <button id="apply" type="button">Apply</button>
+        </div>
+        <p id="fenError" class="error" role="alert" hidden></p>
+        <div class="fen-row">
+          <select id="preset" aria-label="Preset positions"></select>
+          <button id="clear" type="button">Clear board</button>
+        </div>
+        <div class="inline">
+          <fieldset>
+            <legend>Side to move</legend>
+            <label><input type="radio" name="side" value="w"> White</label>
+            <label><input type="radio" name="side" value="b"> Black</label>
+          </fieldset>
+          <fieldset>
+            <legend>Castling rights</legend>
+            <label><input type="checkbox" data-c="K"> K</label>
+            <label><input type="checkbox" data-c="Q"> Q</label>
+            <label><input type="checkbox" data-c="k"> k</label>
+            <label><input type="checkbox" data-c="q"> q</label>
+          </fieldset>
+          <dl id="info"><dt>En passant</dt><dd id="epInfo">-</dd></dl>
+        </div>
+        <p class="hint">Changing the position here starts a new game from it.</p>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

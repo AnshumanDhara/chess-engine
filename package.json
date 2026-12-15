@@ -1,0 +1,12 @@
+{
+  "name": "chess-position-evaluator",
+  "version": "1.0.0",
+  "description": "FEN in, N best moves out: a small chess engine with a web UI.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}
