@@ -1,0 +1,8 @@
+{
+  "name": "chess-ui-tests",
+  "private": true,
+  "type": "module",
+  "description": "Drives public/app.js in jsdom (with a stand-in Web Worker) to test the game, engine, review and edit flows.",
+  "scripts": { "test": "node --import ./register.mjs ui.test.mjs && node --import ./register.mjs ui_review.test.mjs" },
+  "devDependencies": { "jsdom": "^26.0.0" }
+}

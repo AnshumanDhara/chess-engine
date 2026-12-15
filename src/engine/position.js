@@ -29,6 +29,29 @@ export class FenError extends Error {}
 
 const PIECE_BY_CHAR = { p: 1, n: 2, b: 3, r: 4, q: 5, k: 6 };
 
+// ---- Zobrist hashing: 64-bit key kept as two int32 halves (lo/hi), updated incrementally ----
+let _seed = 0x2545f491;
+const rnd = () => { _seed ^= _seed << 13; _seed ^= _seed >>> 17; _seed ^= _seed << 5; return _seed | 0; };
+const table = (n) => Int32Array.from({ length: n }, rnd);
+const PZ_LO = table(13 * 128), PZ_HI = table(13 * 128); // index (piece + 6) * 128 + square
+const CZ_LO = table(16), CZ_HI = table(16);             // castling rights
+const EZ_LO = table(8), EZ_HI = table(8);               // en passant file
+const SIDE_LO = rnd(), SIDE_HI = rnd();                 // black to move
+
+/** Recompute the hash from scratch (used when parsing a FEN, and by tests to verify the incremental one). */
+export function computeHash(pos) {
+  let lo = 0, hi = 0;
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) { sq += 7; continue; }
+    const p = pos.board[sq];
+    if (p) { const k = (p + 6) * 128 + sq; lo ^= PZ_LO[k]; hi ^= PZ_HI[k]; }
+  }
+  lo ^= CZ_LO[pos.castling]; hi ^= CZ_HI[pos.castling];
+  if (pos.ep >= 0) { lo ^= EZ_LO[pos.ep & 7]; hi ^= EZ_HI[pos.ep & 7]; }
+  if (pos.side === -1) { lo ^= SIDE_LO; hi ^= SIDE_HI; }
+  return { lo, hi };
+}
+
 /** Is `sq` attacked by any piece of colour `by` (+1 white / -1 black)? */
 export function isAttacked(board, sq, by) {
   const pawnOffsets = by === 1 ? [-15, -17] : [15, 17];
@@ -70,31 +93,47 @@ export function makeMove(pos, m) {
   const b = pos.board, us = pos.side;
   const from = mFrom(m), to = mTo(m), promo = mPromo(m), flag = mFlag(m);
   const piece = b[from];
-  let captured = b[to];
+  let captured = b[to], capSq = to;
   if (flag === F_EP) {
-    const capSq = to - 16 * us;
+    capSq = to - 16 * us;
     captured = b[capSq];
     b[capSq] = 0;
   }
-  pos.hist.push(captured, pos.castling, pos.ep, pos.halfmove);
-  b[to] = promo ? us * promo : piece;
+  pos.hist.push(captured, pos.castling, pos.ep, pos.halfmove, pos.hashLo, pos.hashHi);
+  const placed = promo ? us * promo : piece;
+  const kFrom = (piece + 6) * 128 + from, kTo = (placed + 6) * 128 + to;
+  let lo = pos.hashLo ^ SIDE_LO ^ PZ_LO[kFrom] ^ PZ_LO[kTo];
+  let hi = pos.hashHi ^ SIDE_HI ^ PZ_HI[kFrom] ^ PZ_HI[kTo];
+  if (captured) { const k = (captured + 6) * 128 + capSq; lo ^= PZ_LO[k]; hi ^= PZ_HI[k]; }
+  b[to] = placed;
   b[from] = 0;
   if (Math.abs(piece) === KING) {
     pos.king[us === 1 ? 0 : 1] = to;
-    if (flag === F_CASTLE_K) { b[to - 1] = b[to + 1]; b[to + 1] = 0; }
-    else if (flag === F_CASTLE_Q) { b[to + 1] = b[to - 2]; b[to - 2] = 0; }
+    if (flag === F_CASTLE_K || flag === F_CASTLE_Q) {
+      const rookFrom = flag === F_CASTLE_K ? to + 1 : to - 2, rookTo = flag === F_CASTLE_K ? to - 1 : to + 1;
+      const rook = ROOK * us;
+      b[rookTo] = rook; b[rookFrom] = 0;
+      const k1 = (rook + 6) * 128 + rookFrom, k2 = (rook + 6) * 128 + rookTo;
+      lo ^= PZ_LO[k1] ^ PZ_LO[k2]; hi ^= PZ_HI[k1] ^ PZ_HI[k2];
+    }
   }
-  pos.castling &= CASTLE_MASK[from] & CASTLE_MASK[to];
+  const oldC = pos.castling, newC = oldC & CASTLE_MASK[from] & CASTLE_MASK[to];
+  pos.castling = newC;
+  lo ^= CZ_LO[oldC] ^ CZ_LO[newC]; hi ^= CZ_HI[oldC] ^ CZ_HI[newC];
+  if (pos.ep >= 0) { lo ^= EZ_LO[pos.ep & 7]; hi ^= EZ_HI[pos.ep & 7]; }
   pos.ep = flag === F_DOUBLE ? (from + to) >> 1 : -1;
+  if (pos.ep >= 0) { lo ^= EZ_LO[pos.ep & 7]; hi ^= EZ_HI[pos.ep & 7]; }
   pos.halfmove = (Math.abs(piece) === PAWN || captured) ? 0 : pos.halfmove + 1;
   if (us === -1) pos.fullmove++;
   pos.side = -us;
+  pos.hashLo = lo; pos.hashHi = hi;
 }
 
 export function unmakeMove(pos, m) {
   const b = pos.board, us = -pos.side;
   const from = mFrom(m), to = mTo(m), promo = mPromo(m), flag = mFlag(m);
   const h = pos.hist;
+  pos.hashHi = h.pop(); pos.hashLo = h.pop();
   pos.halfmove = h.pop(); pos.ep = h.pop(); pos.castling = h.pop();
   const captured = h.pop();
   pos.side = us;
@@ -189,7 +228,10 @@ export function parseFen(fen) {
     throw new FenError('The side not to move is in check (illegal position)');
   }
 
-  return { board, side, castling, ep: epSq, halfmove: +half, fullmove: +full, king, hist: [] };
+  const pos = { board, side, castling, ep: epSq, halfmove: +half, fullmove: +full, king, hist: [], hashLo: 0, hashHi: 0 };
+  const h = computeHash(pos);
+  pos.hashLo = h.lo; pos.hashHi = h.hi;
+  return pos;
 }
 
 export function toFen(pos) {

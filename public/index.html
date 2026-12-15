@@ -42,9 +42,9 @@
         <div class="inline">
           <label>Play as
             <select id="playAs">
+              <option value="both">Both sides (no engine)</option>
               <option value="w">White vs engine</option>
               <option value="b">Black vs engine</option>
-              <option value="both">Both sides (no engine)</option>
             </select>
           </label>
           <label>Engine level
@@ -57,6 +57,7 @@
           </label>
           <button id="newGame" type="button">New game</button>
           <button id="takeBack" type="button">Take back</button>
+          <button id="reviewBtn" type="button">Review game</button>
         </div>
         <div class="nav" role="group" aria-label="Move navigation">
           <button id="navFirst" type="button" aria-label="First position" title="First (Home)">⏮</button>
@@ -66,6 +67,7 @@
         </div>
         <div id="history" tabindex="0" aria-label="Move list"></div>
         <p id="gameStatus" class="gstatus" aria-live="polite"></p>
+        <div id="review" hidden></div>
       </div>
 
       <div class="group">

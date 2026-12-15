@@ -134,3 +134,28 @@ h2 { font: 600 1.15rem var(--serif); margin: 0; }
 .gstatus { margin: 0; min-height: 1.5em; font-weight: 600; }
 .gstatus.over { color: var(--danger); }
 .gstatus small { display: block; font-weight: 400; color: var(--muted); }
+
+/* ---- game review ---- */
+#review { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--paper); }
+#review progress { width: 100%; }
+.rv-summary { display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; }
+.rv-summary strong { font: 700 1.5rem var(--serif); }
+.rv-summary small, .rv-counts { color: var(--muted); font-size: .82rem; }
+.rv-counts { display: grid; gap: 2px; }
+#reviewGraph { width: 100%; height: auto; cursor: pointer; border-radius: 4px; display: block; }
+#reviewGraph .g-bg { fill: #27343f; } #reviewGraph .g-area { fill: #eef2f5; }
+#reviewGraph .g-mid { stroke: #7d8c99; stroke-dasharray: 3 3; stroke-width: .6; }
+#reviewGraph .g-cur { stroke: #4d9cf0; stroke-width: 1.4; }
+#reviewGraph .dot { stroke: #14202c; stroke-width: .8; }
+.dot.inaccuracy, .sym.inaccuracy { fill: #e0b13a; color: #b9770e; }
+.dot.mistake, .sym.mistake { fill: #e07b2a; color: #c4570f; }
+.dot.blunder, .sym.blunder { fill: #d6453d; color: var(--danger); }
+.sym { font-weight: 800; margin-left: 1px; }
+#history td.mv.cur .sym { color: inherit; }
+.rv-note { margin: 0; font-size: .9rem; }
+.rv-note button, .moments button { font: inherit; }
+ol.moments { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 190px; overflow-y: auto; }
+ol.moments button { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 6px 10px; }
+ol.moments .mname { font: 600 .95rem var(--serif); }
+ol.moments .mdetail { color: var(--muted); font-size: .8rem; grid-column: 1 / -1; }
+.rv-title { font-weight: 600; font-size: .85rem; margin: 2px 0 0; }

@@ -56,7 +56,7 @@ function describeScore(score) {
     const n = Math.ceil((MATE - Math.abs(score)) / 2);
     return { scoreCp: null, mate: score > 0 ? n : -n };
   }
-  return { scoreCp: score, mate: null };
+  return { scoreCp: score === 0 ? 0 : score, mate: null }; // avoid -0
 }
 
 function pvToStrings(pos, line, maxPlies = 5) {
@@ -73,6 +73,7 @@ function pvToStrings(pos, line, maxPlies = 5) {
 
 /**
  * Analyse a position. Throws FenError for invalid/illegal FENs.
+ * options.history = FENs of the positions played before `fen` (so repetitions are recognised).
  * Scores are centipawns from the side-to-move's perspective; `mate` is +N (side to move mates in N)
  * or -N (side to move gets mated in N).
  */
@@ -90,7 +91,8 @@ export function analyze(fen, options = {}) {
   if (insufficientMaterial(pos)) return { ...base, status: 'draw', reason: 'Insufficient material' };
 
   const started = Date.now();
-  const res = search(pos, { n, depth, timeMs });
+  const history = (options.history || []).map((f) => { const h = parseFen(f); return { lo: h.hashLo, hi: h.hashHi }; });
+  const res = search(pos, { n, depth, timeMs, history, tt: options.tt !== false });
   const moves = res.moves.map((r) => {
     const line = pvToStrings(pos, r.pv);
     return {
