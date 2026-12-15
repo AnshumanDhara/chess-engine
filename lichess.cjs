@@ -1,7 +1,6 @@
 const { spawn } = require('child_process');
 
-const TOKEN = process.env.LICHESS_TOKEN;
-if (!TOKEN) throw new Error('LICHESS_TOKEN environment variable is required');
+const TOKEN = 'lip_UscXV4FymplpmtduiMci';
 const BOT_ID = 'bot-anshuman';
 const headers = { Authorization: `Bearer ${TOKEN}` };
 
