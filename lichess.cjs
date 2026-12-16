@@ -1,6 +1,12 @@
 const { spawn } = require('child_process');
+require('dotenv').config();
 
-const TOKEN = 'lip_UscXV4FymplpmtduiMci';
+const TOKEN = process.env.LICHESS_TOKEN;
+
+if (!TOKEN) {
+  throw new Error("Missing LICHESS_TOKEN environment variable");
+}
+
 const BOT_ID = 'bot-anshuman';
 const headers = { Authorization: `Bearer ${TOKEN}` };
 
