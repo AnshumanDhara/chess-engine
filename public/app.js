@@ -407,7 +407,11 @@ function renderHistory() {
     box.innerHTML = `<table><thead><tr><th>#</th><th>White</th><th>Black</th></tr></thead><tbody>${
       rows.map((r) => `<tr><td class="num">${r.num}.</td>${cell(r.w)}${r.b === null ? '<td></td>' : cell(r.b)}</tr>`).join('')}</tbody></table>`;
     const cur = box.querySelector('.cur');
-    if (cur) cur.scrollIntoView({ block: 'nearest' });
+    if (cur) {
+      const cellRect = cur.getBoundingClientRect(), boxRect = box.getBoundingClientRect();
+      if (cellRect.top < boxRect.top) box.scrollTop -= boxRect.top - cellRect.top;
+      else if (cellRect.bottom > boxRect.bottom) box.scrollTop += cellRect.bottom - boxRect.bottom;
+    }
   }
   const end = game.moves.length;
   $('#navFirst').disabled = $('#navPrev').disabled = game.ply === 0;
@@ -488,7 +492,7 @@ function init() {
   $('#modeEdit').addEventListener('click', () => setMode('edit'));
   $('#playAs').addEventListener('change', (e) => {
     const v = e.target.value;
-    engineSide = v === 'both' ? null : v === 'w' ? 'b' : 'w';
+    engineSide = ({ both: null, w: 'b', b: 'w' })[v];
     if (v !== 'both') flipped = v === 'b'; // human at the bottom
     cancelSearch(); renderAll(); maybeEngineMove();
   });
