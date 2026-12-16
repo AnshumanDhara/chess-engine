@@ -8,7 +8,8 @@ const html = fs.readFileSync(new URL('public/index.html', ROOT), 'utf8').replace
 const dom = new JSDOM(html, { url: 'http://localhost/' });
 const { window } = dom;
 Object.assign(globalThis, { document: window.document, window, Option: window.Option, Event: window.Event });
-window.Element.prototype.scrollIntoView = () => {};
+let scrollIntoViewCalls = 0;
+window.Element.prototype.scrollIntoView = () => { scrollIntoViewCalls++; };
 globalThis.Worker = class {
   postMessage(msg) { setTimeout(() => { let data; try { data = { id: msg.id, ok: true, result: analyze(msg.fen, msg.opts) }; } catch (e) { data = { id: msg.id, ok: false, error: e.message }; } if (!this.dead) this.onmessage?.({ data }); }, 0); }
   terminate() { this.dead = true; }
@@ -20,18 +21,20 @@ const sleep = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const click = (el) => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 const sq = (idx) => $('#board').children[idx];            // display order, board not flipped
 const at = (name) => sq((8 - +name[1]) * 8 + 'abcdefgh'.indexOf(name[0]));
+const atFlipped = (name) => sq((+name[1] - 1) * 8 + 7 - 'abcdefgh'.indexOf(name[0]));
 const moves = () => [...document.querySelectorAll('#history td.mv')].map((t) => t.textContent);
 const say = (m) => console.log('ok -', m);
 
 assert.match($('#history').textContent, /No moves yet/);
 assert.equal($('#gameStatus').textContent, 'White to move'); say('initial state');
 
+$('#playAs').value = 'w'; $('#playAs').dispatchEvent(new window.Event('change'));
 click(at('e2')); assert.equal(document.querySelectorAll('.sq.target').length, 2, 'e2 pawn shows 2 targets');
-click(at('e4')); assert.deepEqual(moves(), ['e4']); assert.equal($('#gameStatus').textContent, 'Black to move');
+click(at('e4')); assert.deepEqual(moves(), ['e4']); assert.equal($('#gameStatus').textContent, 'Engine is thinking…');
 assert.ok(at('e4').classList.contains('last')); say('click-to-play, legal-move dots, last-move highlight');
 
-$('#playAs').value = 'w'; $('#playAs').dispatchEvent(new window.Event('change'));
-await sleep(); assert.equal(moves().length, 2, 'engine (black) replied'); say('engine replies as black: ' + moves().join(' '));
+await sleep(); assert.equal(moves().length, 2, 'engine (black) replied'); assert.equal($('#gameStatus').textContent, 'White to move');
+say('engine replies as black: ' + moves().join(' '));
 
 click($('#navPrev')); assert.match($('#gameStatus').textContent, /Viewing move 1 of 2/);
 click($('#navFirst')); assert.equal(moves().length, 2); assert.equal(document.querySelectorAll('td.cur').length, 0);
@@ -44,7 +47,29 @@ await sleep(); assert.equal(moves()[0], 'd4'); assert.equal(moves().length, 2); 
 
 click($('#takeBack')); await sleep(); assert.equal(moves().length, 0); say('take back returns to human turn');
 
+$('#playAs').value = 'b'; $('#playAs').dispatchEvent(new window.Event('change'));
+await sleep(); assert.equal(moves().length, 1, 'engine (white) opens when playing as black');
+assert.equal($('#gameStatus').textContent, 'Black to move');
+click(atFlipped('e7')); click(atFlipped('e5')); await sleep();
+assert.equal(moves().length, 3, 'human can play black after the engine opening');
+say('engine plays white and human replies as black: ' + moves().join(' '));
+assert.equal(scrollIntoViewCalls, 0, 'updating move history does not scroll the page');
+
 $('#playAs').value = 'both'; $('#playAs').dispatchEvent(new window.Event('change'));
+click($('#flip'));
+click($('#navFirst'));
+const history = $('#history'), getRect = window.Element.prototype.getBoundingClientRect;
+history.scrollTop = 0;
+window.Element.prototype.getBoundingClientRect = function () {
+  if (this === history) return { top: 0, bottom: 100 };
+  if (this.matches?.('#history .cur')) return { top: 120, bottom: 140 };
+  return getRect.call(this);
+};
+click($('#navLast'));
+const historyScrollTop = history.scrollTop;
+window.Element.prototype.getBoundingClientRect = getRect;
+assert.equal(historyScrollTop, 40, 'only the move-history panel scrolls to the current move');
+assert.equal(window.scrollY, 0, 'move-history updates leave the page position unchanged');
 $('#fen').value = '8/P6k/8/8/8/8/8/K7 w - - 0 1'; click($('#apply'));
 click(at('a7')); click(at('a8')); assert.equal($('#promo').hidden, false, 'promotion picker shown');
 click($('#promo button')); assert.deepEqual(moves(), ['a8=Q']); say('promotion picker');
