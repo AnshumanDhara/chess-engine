@@ -56,6 +56,15 @@ Point your GUI at that command (engine type UCI, working directory = this folder
 `infinite` and `perft N`, plus `stop`, `quit` and the options `Hash` (MB) and `MultiPV` (1-10). Searches run in a worker
 thread so `stop` is heard instantly, and `info` lines report depth, score (cp or mate), nodes, speed and the line.
 
+## Run the Lichess bot
+
+Copy `.env.example` to `.env` and replace the placeholder with your Lichess bot API token. The local `.env` file is
+git-ignored. Start the bot with:
+
+```bash
+node lichess.cjs
+```
+
 To measure strength against Stockfish (needs `pip install chess` and a stockfish binary):
 `python3 tools/match.py --stockfish /usr/games/stockfish --elo 1600 --games 6`. In my own runs it beat Stockfish's
 strength limiter at 1320 and 1600 (12/12), scored 4/6 at 2000 and 0/6 at 2400, so expect roughly 2000 (a rough, noisy estimate).
